@@ -6,7 +6,6 @@
 const assert = require('bsert');
 const Script = require('../lib/script/script');
 const Witness = require('../lib/script/witness');
-const Stack = require('../lib/script/stack');
 const Opcode = require('../lib/script/opcode');
 const TX = require('../lib/primitives/tx');
 const consensus = require('../lib/protocol/consensus');
@@ -16,14 +15,42 @@ const {fromFloat} = require('../lib/utils/fixed');
 // test files: https://github.com/bitcoin/bitcoin/tree/master/src/test/data
 const scripts = require('./data/core-data/script-tests.json');
 
-function isSuccess(stack) {
-  if (stack.length === 0)
-    return false;
+function verifyScripts(input, output, expected) {
+  if (expected) {
+    output = output.clone();
 
-  if (!stack.getBool(-1))
-    return false;
+    // Check each stack item byte-for-byte, starting at the top.
+    for (let i = expected.length - 1; i >= 0; i--) {
+      output.pushInt(expected[i]);
+      output.pushSym('equalverify');
+    }
 
-  return true;
+    // The expected items must account for the entire stack.
+    output.pushSym('depth');
+    output.pushInt(0);
+    output.pushSym('equal');
+    output.compile();
+  }
+
+  const tx = new TX({
+    inputs: [{
+      prevout: {
+        hash: consensus.ZERO_HASH,
+        index: 0
+      },
+      script: input
+    }],
+    outputs: [{
+      script: [],
+      value: 0
+    }]
+  });
+
+  // The former execution assertions allowed items below a true stack top.
+  const flags = Script.flags.STANDARD_VERIFY_FLAGS
+    & ~Script.flags.VERIFY_CLEANSTACK;
+
+  Script.verify(input, tx.inputs[0].witness, output, tx, 0, 0, flags);
 }
 
 function parseScriptTest(data) {
@@ -100,12 +127,7 @@ describe('Script', function() {
         Opcode.fromInt(5)
       ]);
 
-      const stack = new Stack();
-
-      input.execute(stack);
-      output.execute(stack);
-
-      assert.deepEqual(stack.items, [[1], [3], [5]].map(a => Buffer.from(a)));
+      verifyScripts(input, output, [1, 3, 5]);
     }
 
     {
@@ -125,12 +147,7 @@ describe('Script', function() {
         Opcode.fromInt(5)
       ]);
 
-      const stack = new Stack();
-
-      input.execute(stack);
-      output.execute(stack);
-
-      assert.deepEqual(stack.items, [[1], [4], [5]].map(a => Buffer.from(a)));
+      verifyScripts(input, output, [1, 4, 5]);
     }
 
     {
@@ -148,12 +165,7 @@ describe('Script', function() {
         Opcode.fromInt(5)
       ]);
 
-      const stack = new Stack();
-
-      input.execute(stack);
-      output.execute(stack);
-
-      assert.deepEqual(stack.items, [[1], [3], [5]].map(a => Buffer.from(a)));
+      verifyScripts(input, output, [1, 3, 5]);
     }
 
     {
@@ -171,12 +183,7 @@ describe('Script', function() {
         Opcode.fromInt(5)
       ]);
 
-      const stack = new Stack();
-
-      input.execute(stack);
-      output.execute(stack);
-
-      assert.deepEqual(stack.items, [[1], [5]].map(a => Buffer.from(a)));
+      verifyScripts(input, output, [1, 5]);
     }
 
     {
@@ -194,12 +201,7 @@ describe('Script', function() {
         Opcode.fromInt(5)
       ]);
 
-      const stack = new Stack();
-
-      input.execute(stack);
-      output.execute(stack);
-
-      assert.deepEqual(stack.items, [[1], [3], [5]].map(a => Buffer.from(a)));
+      verifyScripts(input, output, [1, 3, 5]);
     }
   });
 
@@ -216,12 +218,7 @@ describe('Script', function() {
       Opcode.fromSymbol('equal')
     ]);
 
-    const stack = new Stack();
-
-    input.execute(stack);
-    output.execute(stack);
-
-    assert(isSuccess(stack));
+    verifyScripts(input, output);
   });
 
   it('should handle CScriptNums correctly', () => {
@@ -237,12 +234,7 @@ describe('Script', function() {
       Opcode.fromSymbol('not')
     ]);
 
-    const stack = new Stack();
-
-    input.execute(stack);
-    output.execute(stack);
-
-    assert(isSuccess(stack));
+    verifyScripts(input, output);
   });
 
   it('should handle OP_ROLL correctly', () => {
@@ -262,12 +254,7 @@ describe('Script', function() {
       Opcode.fromSymbol('equal')
     ]);
 
-    const stack = new Stack();
-
-    input.execute(stack);
-    output.execute(stack);
-
-    assert(isSuccess(stack));
+    verifyScripts(input, output);
   });
 
   for (const data of scripts) {

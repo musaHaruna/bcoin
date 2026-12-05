@@ -17,10 +17,10 @@ jobs:
       - name: Setup
         uses: actions/setup-node@v3
         with:
-          node-version: 18.x
+          node-version: 22.x
 
       - name: Install dependencies
-        run: npm install --location=global bslint
+        run: npm install --location=global bslint@5.15.3
 
       - name: Lint
         run: npm run lint-ci
@@ -35,13 +35,13 @@ jobs:
       - name: Setup
         uses: actions/setup-node@v3
         with:
-          node-version: 18.x
+          node-version: 22.x
 
       - name: Install dependencies
         run: npm install --location=global nyc codecov
 
-      - name: Rebuild
-        run: npm rebuild
+      - name: Install project dependencies
+        run: npm install
 
       - name: Test
         run: npm run test-ci
@@ -57,7 +57,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest]
-        node: [18.x, 20.x]
+        node: [22.x, 24.x]
 
     steps:
       - uses: actions/checkout@v3
@@ -70,8 +70,8 @@ jobs:
       - name: Install bmocha
         run: npm install --location=global bmocha
 
-      - name: Rebuild
-        run: npm rebuild
+      - name: Install project dependencies
+        run: npm install
 
       - name: Install
         run: npm install --location=global

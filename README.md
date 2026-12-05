@@ -21,12 +21,30 @@ used in production as the consensus backend and wallet system for
 
 ## Install
 
+This branch requires Node.js 22.13 or newer. It includes a precompiled
+Bitcoin kernel; you do not need to build Bitcoin Core separately.
+
+```sh
+git clone --branch feat/js-bitcoinkernel-validation https://github.com/musaHaruna/bcoin.git
+cd bcoin
+npm install
+./bin/bcoin --network=regtest
 ```
-$ git clone https://github.com/bcoin-org/bcoin
-$ cd bcoin
-$ npm rebuild
-$ ./bin/bcoin
-```
+
+`npm install` installs `js-bitcoinkernel` from the package committed in
+[`vendor/`](vendor/README.md), along with its FFI dependency. Running only
+`npm rebuild` is not sufficient on a fresh clone. Other bcoin native modules
+still require Python 3 and a C/C++ build toolchain (Xcode Command Line Tools
+on macOS, or make and a C/C++ compiler on Linux).
+
+Bundled kernel platforms:
+
+- macOS 11 or newer: Intel and Apple Silicon.
+- Linux with glibc 2.39 or newer: x64 and ARM64 (for example, Ubuntu 24.04).
+
+Windows and other platforms have no bundled kernel. Advanced users can set
+`BITCOINKERNEL_LIB` to a compatible custom build. The command above starts a
+local regtest node; choose another network explicitly for public-chain use.
 
 See the [Getting started][guide] guide for more in-depth installation
 instructions, including verifying releases. If you're upgrading, see the

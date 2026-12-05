@@ -9,3 +9,6 @@ coverage/
 yarn.lock
 package-lock.json
 webpack.*.js
+node_modules/js-bitcoinkernel/
+node_modules/koffi/
+node_modules/@koromix/koffi-*/

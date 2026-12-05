@@ -20,13 +20,13 @@
     "wallet"
   ],
   "engines": {
-    "node": ">=10.0.0"
+    "node": ">=22.13.0"
   },
   "dependencies": {
     "bcfg": "git+https://github.com/bcoin-org/bcfg.git#semver:~0.1.7",
     "bcrypto": "git+https://github.com/bcoin-org/bcrypto.git#semver:~5.5.0",
     "bcurl": "git+https://github.com/bcoin-org/bcurl.git#semver:^0.2.0",
-    "bdb": "git+https://github.com/bcoin-org/bdb.git#semver:~1.4.0",
+    "bdb": "file:vendor/bdb-1.4.0-patched.tgz",
     "bdns": "git+https://github.com/bcoin-org/bdns.git#semver:~0.1.5",
     "bevent": "git+https://github.com/bcoin-org/bevent.git#semver:~0.1.5",
     "bfile": "git+https://github.com/bcoin-org/bfile.git#semver:~0.2.1",
@@ -48,6 +48,7 @@
     "bupnp": "git+https://github.com/bcoin-org/bupnp.git#semver:~0.2.6",
     "bval": "git+https://github.com/bcoin-org/bval.git#semver:~0.1.6",
     "bweb": "git+https://github.com/bcoin-org/bweb.git#semver:~0.1.10",
+    "js-bitcoinkernel": "file:vendor/js-bitcoinkernel-1.0.0-alpha.0-10c2634.tgz",
     "loady": "git+https://github.com/chjj/loady.git#semver:~0.0.1",
     "n64": "git+https://github.com/chjj/n64.git#semver:~0.2.10",
     "nan": "git+https://github.com/braydonf/nan.git#semver:=2.14.0"

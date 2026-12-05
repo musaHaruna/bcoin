@@ -23,6 +23,7 @@ const Address = require('../lib/primitives/address');
 const BufferWriter = require('bufio').BufferWriter;
 const common = require('./util/common');
 const nodejsUtil = require('util');
+const WorkerPool = require('../lib/workers/workerpool');
 
 // test files: https://github.com/bitcoin/bitcoin/tree/master/src/test/data
 const validTests = require('./data/core-data/tx-valid.json');
@@ -200,6 +201,50 @@ function sigopContext(scriptSig, witness, scriptPubkey) {
 }
 
 describe('TX', function() {
+  for (const enabled of [false, true]) {
+    it(`should propagate native errors asynchronously (workers=${enabled})`, async () => {
+      const pool = new WorkerPool({enabled, size: 1});
+      const [tx, view] = tx4.getTX();
+      const coin = view.getOutputFor(tx.inputs[0]);
+      const flags = Script.flags.VERIFY_WITNESS;
+
+      await pool.open();
+
+      try {
+        await assert.rejects(tx.verifyInputAsync(0, coin, flags, pool),
+          /ERROR_INVALID_FLAGS_COMBINATION/);
+        await assert.rejects(tx.verifyAsync(view, flags, pool),
+          /ERROR_INVALID_FLAGS_COMBINATION/);
+      } finally {
+        await pool.close();
+      }
+    });
+
+    it(`should verify inputs asynchronously (workers=${enabled})`, async () => {
+      const pool = new WorkerPool({enabled, size: 1});
+      const [tx, view] = tx4.getTX();
+      const coin = view.getOutputFor(tx.inputs[0]);
+      const flags = Script.flags.VERIFY_P2SH | Script.flags.VERIFY_DERSIG;
+
+      await pool.open();
+
+      try {
+        assert.strictEqual(await tx.verifyInputAsync(0, coin, flags, pool), true);
+        assert.strictEqual(pool.children.size, enabled ? 1 : 0);
+
+        const strict = flags | Script.flags.VERIFY_LOW_S;
+
+        assert.strictEqual(await tx.verifyInputAsync(0, coin, strict, pool), false);
+        await assert.rejects(tx.checkInputAsync(0, coin, strict, pool), {
+          type: 'ScriptError',
+          code: 'SIG_HIGH_S'
+        });
+      } finally {
+        await pool.close();
+      }
+    });
+  }
+
   for (const noCache of [false, true]) {
     const suffix = noCache ? 'without cache' : 'with cache';
 
