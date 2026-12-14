@@ -85,8 +85,8 @@ describe('Kernel Script Verification', function() {
     let disposed = 0;
     let verified = 0;
 
-    kernel.createContext = (source) => {
-      const context = createNativeContext(source);
+    kernel.createContext = (source, coins) => {
+      const context = createNativeContext(source, coins);
       const dispose = context.dispose.bind(context);
 
       context.dispose = () => {
@@ -122,9 +122,9 @@ describe('Kernel Script Verification', function() {
     let verified = 0;
     let disposed = 0;
 
-    kernel.createContext = (source) => {
+    kernel.createContext = (source, coins) => {
       assert.strictEqual(context, null);
-      context = createNativeContext(source);
+      context = createNativeContext(source, coins);
       const dispose = context.dispose.bind(context);
 
       context.dispose = () => {
@@ -153,8 +153,8 @@ describe('Kernel Script Verification', function() {
     const {tx, view} = createMultiInputContext();
     let context = null;
 
-    kernel.createContext = (source) => {
-      context = createNativeContext(source);
+    kernel.createContext = (source, coins) => {
+      context = createNativeContext(source, coins);
       return context;
     };
     Script.verifyPolicy = () => {
@@ -332,7 +332,7 @@ describe('Kernel Script Verification', function() {
       throw new Error('Unexpected native verification.');
     };
 
-    for (const invalid of [-1, 0.5, 1 << 17, 0x100000000]) {
+    for (const invalid of [-1, 0.5, 1 << 18, 0x100000000]) {
       assert.throws(() => verify(ctx, invalid),
         /Unsupported script verification flags/);
     }
