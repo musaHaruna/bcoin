@@ -96,6 +96,7 @@
     "bwallet-cli": "./bin/bwallet-cli"
   },
   "scripts": {
+    "start-browser": "node browser/kernel-server.js",
     "browserify": "browserify -s bcoin lib/bcoin-browser.js | uglifyjs -c > bcoin.js",
     "clean": "rm -f {browser/,}{bcoin.js,bcoin-worker.js,app.js,worker.js}",
     "docs": "jsdoc -c jsdoc.json",

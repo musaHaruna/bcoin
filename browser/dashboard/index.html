@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>bcoin · Kernel node</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header><a class="brand" href="/">bcoin <span> / kernel node</span></a><span id="network" class="badge">Connecting</span></header>
+  <main>
+    <section class="intro"><div><p class="eyebrow">LOCAL NODE OBSERVATORY</p><h1>Your view of the chain.</h1><p>Live blockchain and peer data from your kernel-backed bcoin node.</p></div><div class="connection"><strong id="phase">Connecting to dashboard…</strong><small id="updated">Waiting for first update</small></div></section>
+    <p id="error" role="alert" hidden></p>
+    <section class="metrics" aria-label="Node status">
+      <article><h2>Validated height</h2><strong id="height">—</strong><small id="tiptime">Waiting for node</small></article>
+      <article><h2>Sync estimate</h2><strong id="progress">—</strong><progress id="progressbar" max="1" value="0" aria-label="Estimated sync progress"></progress><small>Time-based estimate; not download completion</small></article>
+      <article><h2>Connected peers</h2><strong id="connections">—</strong><small id="traffic">Waiting for traffic data</small></article>
+      <article><h2>Mempool transactions</h2><strong id="mempool">—</strong><small>Locally accepted, unconfirmed transactions</small></article>
+    </section>
+    <section class="panel"><div class="section-title"><h2>Recent validated blocks</h2><span>Latest 10 · select a block to inspect</span></div><div class="table-wrap"><table><thead><tr><th>Height</th><th>Block hash</th><th>Time</th></tr></thead><tbody id="blocks"><tr><td colspan="3">Waiting for node…</td></tr></tbody></table></div></section>
+    <section class="panel"><div class="section-title"><h2>Peers</h2><button id="inspect-peers" type="button">Inspect peer data</button></div><div class="table-wrap"><table><thead><tr><th>Address</th><th>Client</th><th>Direction</th><th>Starting height</th><th>Ping</th></tr></thead><tbody id="peers"><tr><td colspan="5">Waiting for node…</td></tr></tbody></table></div></section>
+    <section class="panel" id="console"><div class="section-title"><h2>RPC explorer</h2><span id="method-count">Loading commands</span></div><p>Choose a command, read its parameters, then run it against this node.</p>
+      <form id="rpc-form">
+        <div class="fields"><label>Category<select id="category" disabled></select></label><label>Command<select id="method" disabled></select></label></div>
+        <p id="kind" class="badge">Query</p><pre id="usage" class="usage">Waiting for command catalog…</pre><p id="note" hidden></p>
+        <label for="params">Parameters <span class="muted">(JSON array, in the order shown above)</span></label>
+        <textarea id="params" rows="3" spellcheck="false">[]</textarea>
+        <label id="confirm-row" class="confirm" hidden><input type="checkbox" id="confirm"> I understand this command changes node state or sends data to peers.</label>
+        <div class="run-row"><button id="run" type="submit" disabled>Run query</button><span id="request-state" role="status"></span></div>
+      </form>
+      <div class="result-title"><h3>Result</h3><button id="copy" type="button">Copy result</button></div><pre id="result" tabindex="0">Select a command to begin.</pre>
+    </section>
+    <footer>Browser UI → local bcoin RPC → kernel-backed node. Consensus runs on your computer. RPC credentials stay on the server.</footer>
+  </main>
+</body>
+</html>
