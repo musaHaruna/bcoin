@@ -8,6 +8,7 @@ const WalletClient = require('../lib/client/wallet');
 const ports = {
   main: 8334,
   testnet: 18334,
+  signet: 38334,
   regtest: 48334,
   simnet: 18558
 };
