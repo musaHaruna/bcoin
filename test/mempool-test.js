@@ -5,7 +5,7 @@
 
 const assert = require('bsert');
 const random = require('bcrypto/lib/random');
-const common = require('../lib/blockchain/common');
+const consensus = require('../lib/protocol/consensus');
 const Block = require('../lib/primitives/block');
 const MempoolEntry = require('../lib/mempool/mempoolentry');
 const Mempool = require('../lib/mempool/mempool');
@@ -27,7 +27,6 @@ const BlockStore = require('../lib/blockstore/level');
 const {BufferSet} = require('buffer-map');
 
 const ALL = Script.hashType.ALL;
-const VERIFY_NONE = common.flags.VERIFY_NONE;
 
 const ONE_HASH = Buffer.alloc(32, 0x00);
 ONE_HASH[0] = 0x01;
@@ -78,7 +77,9 @@ function dummyInput(script, hash) {
   return Coin.fromTX(fund, 0, -1);
 }
 
-async function getMockBlock(chain, txs = [], cb = true) {
+async function getMinedBlock(chain, txs = [], cb = true) {
+  assert.strictEqual(chain.network.type, 'regtest');
+
   if (cb) {
     const raddr = KeyRing.generate().getAddress();
     const mtx = new MTX();
@@ -88,14 +89,22 @@ async function getMockBlock(chain, txs = [], cb = true) {
     txs = [mtx.toTX(), ...txs];
   }
 
-  const now = Math.floor(Date.now() / 1000);
-  const time = chain.tip.time <= now ? chain.tip.time + 1 : now;
+  const coinbase = txs[0];
+  coinbase.inputs[0].script = Script.fromString(`${chain.height + 1} 0`);
+  coinbase.refresh();
 
   const block = new Block();
+  block.version = 4;
   block.txs = txs;
   block.prevBlock = chain.tip.hash;
-  block.time = time;
+  block.time = Math.max(chain.network.now(), chain.tip.time + 1);
   block.bits = await chain.getTarget(block.time, chain.tip);
+  block.merkleRoot = block.createMerkleRoot();
+
+  while (!consensus.verifyPOW(block.hash(), block.bits)) {
+    block.nonce++;
+    block.refresh();
+  }
 
   return block;
 }
@@ -503,11 +512,13 @@ describe('Mempool', function() {
     });
 
     const blocks = new BlockStore({
-      memory: true
+      memory: true,
+      network: 'regtest'
     });
 
     const chain = new Chain({
       memory: true,
+      network: 'regtest',
       workers,
       blocks
     });
@@ -549,16 +560,16 @@ describe('Mempool', function() {
       }
 
       const cb = mtx.toTX();
-      const block = await getMockBlock(chain, [cb], false);
-      const entry = await chain.add(block, VERIFY_NONE);
+      const block = await getMinedBlock(chain, [cb], false);
+      const entry = await chain.add(block);
 
       await mempool._addBlock(entry, block.txs);
 
       // Add 100 blocks so we don't get
       // premature spend of coinbase.
       for (let i = 0; i < 100; i++) {
-        const block = await getMockBlock(chain);
-        const entry = await chain.add(block, VERIFY_NONE);
+        const block = await getMinedBlock(chain);
+        const entry = await chain.add(block);
 
         await mempool._addBlock(entry, block.txs);
       }
@@ -731,8 +742,8 @@ describe('Mempool', function() {
 
       assert(mempool.hasCoin(tx1.hash(), 0));
 
-      const block = await getMockBlock(chain, [tx2]);
-      const entry = await chain.add(block, VERIFY_NONE);
+      const block = await getMinedBlock(chain, [tx2]);
+      const entry = await chain.add(block);
 
       await mempool._addBlock(entry, block.txs);
 
@@ -768,8 +779,8 @@ describe('Mempool', function() {
         assert.strictEqual(txs.length, 1);
       }
 
-      const block = await getMockBlock(chain, [tx]);
-      const entry = await chain.add(block, VERIFY_NONE);
+      const block = await getMinedBlock(chain, [tx]);
+      const entry = await chain.add(block);
 
       await mempool._addBlock(entry, block.txs);
 
@@ -864,11 +875,13 @@ describe('Mempool', function() {
     });
 
     const blocks = new BlockStore({
-      memory: true
+      memory: true,
+      network: 'regtest'
     });
 
     const chain = new Chain({
       memory: true,
+      network: 'regtest',
       workers,
       blocks
     });
@@ -911,16 +924,16 @@ describe('Mempool', function() {
       }
 
       const cb = mtx.toTX();
-      const block = await getMockBlock(chain, [cb], false);
-      const entry = await chain.add(block, VERIFY_NONE);
+      const block = await getMinedBlock(chain, [cb], false);
+      const entry = await chain.add(block);
 
       await mempool._addBlock(entry, block.txs);
 
       // Add 100 blocks so we don't get premature
       // spend of coinbase.
       for (let i = 0; i < 100; i++) {
-        const block = await getMockBlock(chain);
-        const entry = await chain.add(block, VERIFY_NONE);
+        const block = await getMinedBlock(chain);
+        const entry = await chain.add(block);
 
         await mempool._addBlock(entry, block.txs);
       }

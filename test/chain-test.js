@@ -15,7 +15,6 @@ const {CoinSelector} = require('../lib/wallet/coinselector');
 const MemWallet = require('./util/memwallet');
 const Network = require('../lib/protocol/network');
 const Output = require('../lib/primitives/output');
-const common = require('../lib/blockchain/common');
 const nodejsUtil = require('util');
 const Opcode = require('../lib/script/opcode');
 const BlockStore = require('../lib/blockstore/level');
@@ -85,6 +84,18 @@ async function addBlock(block, flags) {
 async function mineBlock(job, flags) {
   const block = await job.mineAsync();
   return await addBlock(block, flags);
+}
+
+function mineHeader(block) {
+  block.nonce = 0;
+  block.refresh();
+
+  while (!block.verifyPOW()) {
+    block.nonce++;
+    block.refresh();
+  }
+
+  return block;
 }
 
 async function mineCSV(fund) {
@@ -389,7 +400,7 @@ describe('Chain', function() {
     assert.strictEqual(total, 226);
   });
 
-  it('should activate csv', async () => {
+  it('should keep csv active across versionbits windows', async () => {
     const deployments = network.deployments;
 
     miner.options.version = -1;
@@ -398,7 +409,7 @@ describe('Chain', function() {
 
     const prev = await chain.getPrevious(chain.tip);
     const state = await chain.getState(prev, deployments.csv);
-    assert.strictEqual(state, 1);
+    assert.strictEqual(state, 3);
 
     for (let i = 0; i < 417; i++) {
       const block = await cpu.mineBlock();
@@ -407,13 +418,13 @@ describe('Chain', function() {
         case 288: {
           const prev = await chain.getPrevious(chain.tip);
           const state = await chain.getState(prev, deployments.csv);
-          assert.strictEqual(state, 1);
+          assert.strictEqual(state, 3);
           break;
         }
         case 432: {
           const prev = await chain.getPrevious(chain.tip);
           const state = await chain.getState(prev, deployments.csv);
-          assert.strictEqual(state, 2);
+          assert.strictEqual(state, 3);
           break;
         }
         case 576: {
@@ -563,18 +574,12 @@ describe('Chain', function() {
   });
 
   it('should fail to connect bad cb height', async () => {
-    const bip34height = network.block.bip34height;
     const job = await cpu.createJob();
 
     job.attempt.height = 10;
     job.attempt.refresh();
 
-    try {
-      network.block.bip34height = 0;
-      assert.strictEqual(await mineBlock(job), 'bad-cb-height');
-    } finally {
-      network.block.bip34height = bip34height;
-    }
+    assert.strictEqual(await mineBlock(job), 'bad-cb-height');
   });
 
   it('should fail to connect bad witness nonce size', async () => {
@@ -596,7 +601,6 @@ describe('Chain', function() {
   });
 
   it('should fail to connect bad witness commitment', async () => {
-    const flags = common.flags.DEFAULT_FLAGS & ~common.flags.VERIFY_POW;
     const block = await cpu.mineBlock();
     const tx = block.txs[0];
     const output = tx.outputs[1];
@@ -611,12 +615,13 @@ describe('Chain', function() {
     block.refresh(true);
     block.merkleRoot = block.createMerkleRoot();
 
-    assert.strictEqual(await addBlock(block, flags),
+    mineHeader(block);
+
+    assert.strictEqual(await addBlock(block),
       'bad-witness-merkle-match');
   });
 
   it('should fail to connect unexpected witness', async () => {
-    const flags = common.flags.DEFAULT_FLAGS & ~common.flags.VERIFY_POW;
     const block = await cpu.mineBlock();
     const tx = block.txs[0];
     const output = tx.outputs[1];
@@ -628,7 +633,9 @@ describe('Chain', function() {
     block.refresh(true);
     block.merkleRoot = block.createMerkleRoot();
 
-    assert.strictEqual(await addBlock(block, flags), 'unexpected-witness');
+    mineHeader(block);
+
+    assert.strictEqual(await addBlock(block), 'unexpected-witness');
   });
 
   it('should add wit addrs to miner', async () => {
@@ -819,7 +826,7 @@ describe('Chain', function() {
       'bad-txns-txouttotal-toolarge');
   });
 
-  it('should fail to connect total fee toolarge', async () => {
+  it('should diagnose fee overflow during proposal checks', async () => {
     const job = await cpu.createJob();
     const outputs = [{ address: wallet.getAddress(), value: 0 }];
 
@@ -843,8 +850,15 @@ describe('Chain', function() {
       consensus.MAX_MONEY = tx1.getFee() + tx2.getFee() - 1;
 
       job.refresh();
-      assert.strictEqual(await mineBlock(job),
-        'bad-txns-accumulated-fee-outofrange');
+      const block = await job.mineAsync();
+      const tip = chain.tip;
+
+      // Valid chainstate cannot contain more than MAX_MONEY. Lower only the
+      // application's diagnostic bound to exercise this defensive check.
+      await assert.rejects(chain.verifyBlock(block), (err) => {
+        return err.reason === 'bad-txns-accumulated-fee-outofrange';
+      });
+      assert.strictEqual(chain.tip, tip);
     } finally {
       CoinSelector.MAX_FEE = maxFee;
       consensus.MAX_MONEY = maxMoney;
@@ -852,8 +866,6 @@ describe('Chain', function() {
   });
 
   it('should mine 111 multisig blocks', async () => {
-    const flags = common.flags.DEFAULT_FLAGS & ~common.flags.VERIFY_POW;
-
     const redeem = new Script();
     redeem.pushInt(20);
 
@@ -884,8 +896,9 @@ describe('Chain', function() {
 
       block.refresh(true);
       block.merkleRoot = block.createMerkleRoot();
+      mineHeader(block);
 
-      assert(await chain.add(block, flags));
+      assert(await chain.add(block));
     }
 
     assert.strictEqual(chain.height, 2749);

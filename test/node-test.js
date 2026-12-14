@@ -45,10 +45,16 @@ const {wdb} = node.require('walletdb');
 let wallet = null;
 let tip1 = null;
 let tip2 = null;
-let cb1 = null;
-let cb2 = null;
+let forkTX1 = null;
+let forkTX2 = null;
 let tx1 = null;
 let tx2 = null;
+let funding = null;
+let orphanFees = 0;
+
+// Native consensus always requires 100 blocks of coinbase maturity.
+const MATURITY = 100;
+const FUNDING_VALUE = MATURITY * 50 * consensus.COIN;
 
 async function mineBlock(tip, tx) {
   const job = await miner.createJob(tip);
@@ -60,8 +66,11 @@ async function mineBlock(tip, tx) {
 
   spend.addTX(tx, 0);
 
-  spend.addOutput(await wallet.receiveAddress(), 25 * 1e8);
-  spend.addOutput(await wallet.changeAddress(), 5 * 1e8);
+  // Continue spending ordinary outputs on each fork, without waiting for
+  // each newly mined coinbase to mature.
+  const value = tx.outputs[0].value;
+  spend.addOutput(await wallet.receiveAddress(), Math.floor(value / 2));
+  spend.addOutput(await wallet.changeAddress(), Math.floor(value / 10));
 
   spend.setLocktime(chain.height);
 
@@ -106,7 +115,6 @@ describe('Node', function() {
 
   it('should open chain and miner', async () => {
     miner.mempool = null;
-    consensus.COINBASE_MATURITY = 0;
     await node.open();
   });
 
@@ -116,20 +124,30 @@ describe('Node', function() {
     miner.addAddress(await wallet.receiveAddress());
   });
 
-  it('should mine a block', async () => {
-    const block = await miner.mineBlock();
-    assert(block);
-    await chain.add(block);
+  it('should mine enough blocks for real coinbase maturity', async () => {
+    for (let i = 0; i <= MATURITY; i++) {
+      const block = await miner.mineBlock();
+      assert(block);
+      await chain.add(block);
+    }
+
+    funding = (await chain.getBlock(1)).txs[0];
   });
 
   it('should mine competing chains', async function () {
     this.timeout(20000);
     for (let i = 0; i < 10; i++) {
-      const block1 = await mineBlock(tip1, cb1);
-      cb1 = block1.txs[0];
+      const block1 = await mineBlock(tip1, forkTX1);
+      forkTX1 = block1.txs[1] || funding;
 
-      const block2 = await mineBlock(tip2, cb2);
-      cb2 = block2.txs[0];
+      // These coinbases become unconfirmed after the second fork wins.
+      // Their claimed fees remain part of the wallet's unconfirmed balance.
+      const subsidy = consensus.getReward(block1.getCoinbaseHeight(),
+        chain.network.halvingInterval);
+      orphanFees += block1.txs[0].getOutputValue() - subsidy;
+
+      const block2 = await mineBlock(tip2, forkTX2);
+      forkTX2 = block2.txs[1] || funding;
 
       await chain.add(block1);
 
@@ -150,22 +168,22 @@ describe('Node', function() {
   });
 
   it('should have correct chain value', () => {
-    assert.strictEqual(chain.db.state.value, 55000000000);
-    assert.strictEqual(chain.db.state.coin, 20);
-    assert.strictEqual(chain.db.state.tx, 21);
+    assert.strictEqual(chain.db.state.value, FUNDING_VALUE + 55000000000);
+    assert.strictEqual(chain.db.state.coin, MATURITY + 20);
+    assert.strictEqual(chain.db.state.tx, MATURITY + 21);
   });
 
   it('should have correct balance', async () => {
     await new Promise(r => setTimeout(r, 100));
 
     const balance = await wallet.getBalance();
-    assert.strictEqual(balance.unconfirmed, 550 * 1e8);
-    assert.strictEqual(balance.confirmed, 550 * 1e8);
+    assert.strictEqual(balance.unconfirmed, FUNDING_VALUE + 550 * 1e8);
+    assert.strictEqual(balance.confirmed, FUNDING_VALUE + 550 * 1e8);
   });
 
   it('should handle a reorg', async () => {
     assert.strictEqual(wdb.state.height, chain.height);
-    assert.strictEqual(chain.height, 11);
+    assert.strictEqual(chain.height, MATURITY + 11);
 
     const entry = await chain.getEntry(tip2.hash);
     assert(entry);
@@ -187,17 +205,18 @@ describe('Node', function() {
   });
 
   it('should have correct chain value', () => {
-    assert.strictEqual(chain.db.state.value, 60000000000);
-    assert.strictEqual(chain.db.state.coin, 21);
-    assert.strictEqual(chain.db.state.tx, 22);
+    assert.strictEqual(chain.db.state.value, FUNDING_VALUE + 60000000000);
+    assert.strictEqual(chain.db.state.coin, MATURITY + 21);
+    assert.strictEqual(chain.db.state.tx, MATURITY + 22);
   });
 
   it('should have correct balance', async () => {
     await new Promise(r => setTimeout(r, 100));
 
     const balance = await wallet.getBalance();
-    assert.strictEqual(balance.unconfirmed, 1100 * 1e8);
-    assert.strictEqual(balance.confirmed, 600 * 1e8);
+    assert.strictEqual(balance.unconfirmed,
+      FUNDING_VALUE + 1100 * 1e8 + orphanFees);
+    assert.strictEqual(balance.confirmed, FUNDING_VALUE + 600 * 1e8);
   });
 
   it('should check main chain', async () => {
@@ -206,7 +225,7 @@ describe('Node', function() {
   });
 
   it('should mine a block after a reorg', async () => {
-    const block = await mineBlock(null, cb2);
+    const block = await mineBlock(null, forkTX2);
 
     await chain.add(block);
 
@@ -219,7 +238,7 @@ describe('Node', function() {
   });
 
   it('should prevent double spend on new chain', async () => {
-    const block = await mineBlock(null, cb2);
+    const block = await mineBlock(null, forkTX2);
     const tip = chain.tip;
 
     let err;
@@ -235,7 +254,7 @@ describe('Node', function() {
   });
 
   it('should fail to mine block with coins on an alternate chain', async () => {
-    const block = await mineBlock(null, cb1);
+    const block = await mineBlock(null, forkTX1);
     const tip = chain.tip;
 
     let err;
@@ -251,16 +270,17 @@ describe('Node', function() {
   });
 
   it('should have correct chain value', () => {
-    assert.strictEqual(chain.db.state.value, 65000000000);
-    assert.strictEqual(chain.db.state.coin, 23);
-    assert.strictEqual(chain.db.state.tx, 24);
+    assert.strictEqual(chain.db.state.value, FUNDING_VALUE + 65000000000);
+    assert.strictEqual(chain.db.state.coin, MATURITY + 23);
+    assert.strictEqual(chain.db.state.tx, MATURITY + 24);
   });
 
   it('should get coin', async () => {
     const block1 = await mineBlock();
     await chain.add(block1);
 
-    const block2 = await mineBlock(null, block1.txs[0]);
+    const mature = (await chain.getBlock(2)).txs[0];
+    const block2 = await mineBlock(null, mature);
     await chain.add(block2);
 
     const tx = block2.txs[1];
@@ -275,8 +295,9 @@ describe('Node', function() {
     await new Promise(r => setTimeout(r, 100));
 
     const balance = await wallet.getBalance();
-    assert.strictEqual(balance.unconfirmed, 1250 * 1e8);
-    assert.strictEqual(balance.confirmed, 750 * 1e8);
+    assert.strictEqual(balance.unconfirmed,
+      FUNDING_VALUE + 1250 * 1e8 + orphanFees);
+    assert.strictEqual(balance.confirmed, FUNDING_VALUE + 750 * 1e8);
 
     assert((await wallet.receiveDepth()) >= 7);
     assert((await wallet.changeDepth()) >= 6);
@@ -284,7 +305,9 @@ describe('Node', function() {
     assert.strictEqual(wdb.state.height, chain.height);
 
     const txs = await wallet.getHistory();
-    assert.strictEqual(txs.length, 45);
+    // The nine orphan spends conflict with the winning fork's spends of
+    // the shared funding coin. Its ten orphan coinbases remain in history.
+    assert.strictEqual(txs.length, MATURITY + 26 + 10);
   });
 
   it('should get tips and remove chains', async () => {
@@ -326,15 +349,15 @@ describe('Node', function() {
       total += txs.length;
     });
 
-    assert.strictEqual(total, 26);
+    assert.strictEqual(total, MATURITY + 26);
   });
 
-  it('should activate csv', async () => {
+  it('should keep csv active across versionbits windows', async () => {
     const deployments = chain.network.deployments;
 
     const prev = await chain.getPrevious(chain.tip);
     const state = await chain.getState(prev, deployments.csv);
-    assert.strictEqual(state, 0);
+    assert.strictEqual(state, 3);
 
     for (let i = 0; i < 417; i++) {
       const block = await miner.mineBlock();
@@ -343,13 +366,13 @@ describe('Node', function() {
         case 144: {
           const prev = await chain.getPrevious(chain.tip);
           const state = await chain.getState(prev, deployments.csv);
-          assert.strictEqual(state, 1);
+          assert.strictEqual(state, 3);
           break;
         }
         case 288: {
           const prev = await chain.getPrevious(chain.tip);
           const state = await chain.getState(prev, deployments.csv);
-          assert.strictEqual(state, 2);
+          assert.strictEqual(state, 3);
           break;
         }
         case 432: {
@@ -361,7 +384,7 @@ describe('Node', function() {
       }
     }
 
-    assert.strictEqual(chain.height, 432);
+    assert.strictEqual(chain.height, MATURITY + 432);
     assert(chain.state.hasCSV());
 
     const cache = await chain.db.getStateCache();
@@ -371,7 +394,7 @@ describe('Node', function() {
   });
 
   it('should test csv', async () => {
-    const tx = (await chain.getBlock(chain.height)).txs[0];
+    const tx = (await chain.getBlock(chain.height - MATURITY)).txs[0];
     const csvBlock = await mineCSV(tx);
 
     await chain.add(csvBlock);
@@ -441,7 +464,7 @@ describe('Node', function() {
   });
 
   it('should fail csv lock checks', async () => {
-    const tx = (await chain.getBlock(chain.height)).txs[0];
+    const tx = (await chain.getBlock(chain.height - MATURITY)).txs[0];
     const csvBlock = await mineCSV(tx);
 
     await chain.add(csvBlock);
@@ -481,7 +504,9 @@ describe('Node', function() {
 
   it('should rescan for transactions', async () => {
     await wdb.rescan(0);
-    assert.strictEqual((await wallet.getBalance()).confirmed, 1289250000000);
+    // Subsidies through height 536 total 13618.75 BTC. The two CSV outputs
+    // hold 20 BTC in scripts outside this wallet.
+    assert.strictEqual((await wallet.getBalance()).confirmed, 1359875000000);
   });
 
   it('should reset miner mempool', async () => {
@@ -519,7 +544,7 @@ describe('Node', function() {
         rules: ['csv', '!segwit', 'testdummy'],
         vbavailable: {},
         vbrequired: 0,
-        height: 437,
+        height: MATURITY + 437,
         previousblockhash: node.chain.tip.rhash(),
         target:
           '7fffff0000000000000000000000000000000000000000000000000000000000',
@@ -535,7 +560,7 @@ describe('Node', function() {
         longpollid: node.chain.tip.rhash() + '00000000',
         submitold: false,
         coinbaseaux: { flags: '6d696e65642062792062636f696e' },
-        coinbasevalue: 1250000000,
+        coinbasevalue: 625000000,
         coinbasetxn: undefined,
         default_witness_commitment:
           '6a24aa21a9ede2f61c3f71d1defd3fa999dfa36953755c690689799962'
@@ -682,7 +707,7 @@ describe('Node', function() {
     assert.strictEqual(weight, tx1.getWeight() + tx2.getWeight());
     assert.strictEqual(result.transactions[0].txid, tx1.txid());
     assert.strictEqual(result.transactions[1].txid, tx2.txid());
-    assert.strictEqual(result.coinbasevalue, 125e7 + fees);
+    assert.strictEqual(result.coinbasevalue, 625e6 + fees);
   });
 
   it('should get raw transaction', async () => {
@@ -737,7 +762,7 @@ describe('Node', function() {
     assert.strictEqual(weight, tx1.getWeight() + tx2.getWeight());
     assert.strictEqual(result.transactions[0].txid, tx2.txid());
     assert.strictEqual(result.transactions[1].txid, tx1.txid());
-    assert.strictEqual(result.coinbasevalue, 125e7 + fees);
+    assert.strictEqual(result.coinbasevalue, 625e6 + fees);
   });
 
   it('should broadcast a tx from inventory', async () => {
@@ -781,7 +806,6 @@ describe('Node', function() {
   });
 
   it('should cleanup', async () => {
-    consensus.COINBASE_MATURITY = 100;
     await node.close();
   });
 });

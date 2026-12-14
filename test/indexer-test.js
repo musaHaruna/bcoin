@@ -805,17 +805,16 @@ describe('Indexer', function() {
 
           await nclient.open();
 
-          for (let i = 0; i < 10; i++) {
-            const hash = await nclient.execute('getbestblockhash');
-            await nclient.execute('invalidateblock', [hash]);
+          // Build a higher-work fork from height 150. The kernel owns chain
+          // selection; its API does not expose block invalidation or reset.
+          let tip = await node.chain.getEntry(150);
+          const address = Address.fromString(vectors[0].addr, network);
+
+          for (let i = 0; i < 20; i++) {
+            const block = await node.miner.cpu.mineBlock(tip, address);
+            tip = await node.chain.add(block);
+            assert(tip);
           }
-
-          await forValue(node.chain, 'height', 150);
-
-          const blocks = await nclient.execute(
-            'generatetoaddress', [20, vectors[0].addr]);
-
-          assert.equal(blocks.length, 20);
 
           await forValue(node.chain, 'height', 170);
         } finally {
@@ -850,13 +849,15 @@ describe('Indexer', function() {
           node.txindex.sync();
 
           await forValue(node.txindex, 'height', 170, 5000);
+          const indexed = await node.txindex.getBlockMeta(160);
+          assert.bufferEqual(indexed.hash, await node.chain.getHash(160));
         } finally {
           if (node)
             await node.close();
         }
       });
 
-      it('will reset indexes', async () => {
+      it('will roll back and rebuild indexes without resetting the chain', async () => {
         let node, nclient = null;
 
         try {
@@ -890,9 +891,16 @@ describe('Indexer', function() {
 
           await forValue(node.txindex, 'height', 150);
 
-          await node.chain.reset(0);
+          const tip = node.chain.tip.hash;
+          await node.txindex._rollback(0);
+          assert.equal(node.txindex.height, 1);
+          assert.equal(node.chain.height, 150);
+          assert.bufferEqual(node.chain.kernel.getTip().hash, tip);
 
-          await forValue(node.txindex, 'height', 1);
+          await node.txindex.sync();
+          await forValue(node.txindex, 'height', 150);
+          const indexed = await node.txindex.getBlockMeta(150);
+          assert.bufferEqual(indexed.hash, tip);
         } finally {
           if (nclient)
             await nclient.close();
